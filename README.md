@@ -67,24 +67,45 @@ what that square is worth. When `step` returns `done` the episode is over, and c
 ## Pseudocode
 
 ```
-function Q-LEARNING(env, episodes, alpha, gamma, epsilon) returns a table Q
+function GREEDY-ACTION(Q, s, actions) returns an action
+    best <- the largest Q[s, a] over a in actions
+    return the first a in actions with Q[s, a] = best
+
+function EPSILON-GREEDY(Q, s, actions, epsilon, rng) returns an action
+    if rng.RANDOM() < epsilon then
+        return an action drawn uniformly from actions, the greedy one included
+    return GREEDY-ACTION(Q, s, actions)
+
+function Q-LEARNING-UPDATE(Q, s, a, r, s', actions, alpha, gamma, done)
+    if done then
+        target <- r
+    else
+        target <- r + gamma max_a' Q[s', a']
+    Q[s, a] <- Q[s, a] + alpha (target - Q[s, a])
+
+function Q-LEARNING(env, episodes, alpha, gamma, epsilon, rng) returns a table Q
     Q <- an empty table of action values, every missing entry counting as 0
     repeat episodes times
         s <- env.RESET()
         repeat
-            a <- EPSILON-GREEDY(Q, s, env.ACTIONS, epsilon)
+            a <- EPSILON-GREEDY(Q, s, env.ACTIONS, epsilon, rng)
             s', r, done <- env.STEP(a)
-            if done then
-                Q[s, a] <- Q[s, a] + alpha (r - Q[s, a])
-            else
-                Q[s, a] <- Q[s, a] + alpha (r + gamma max_a' Q[s', a'] - Q[s, a])
+            Q-LEARNING-UPDATE(Q, s, a, r, s', env.ACTIONS, alpha, gamma, done)
             s <- s'
         until done
     return Q
 
-function EPSILON-GREEDY(Q, s, actions, epsilon) returns an action
-    with probability epsilon, return an action drawn uniformly from actions
-    otherwise return the action maximising Q[s, a]
+function LEARNING-RATE(n) returns a learning rate
+    return 1 / n
+
+function EXPLORATION-VALUE(u, n, r+, N_e) returns a value
+    if n < N_e then
+        return r+
+    return u
+
+function OPTIMISTIC-ACTION(Q, N, s, actions, r+, N_e) returns an action
+    best <- the largest EXPLORATION-VALUE(Q[s, a], N[s, a], r+, N_e) over a in actions
+    return the first a in actions reaching best
 
 function EXPLORING-AGENT(env, episodes, gamma, r+, N_e) returns a table Q and counts N
     Q <- an empty table of action values, every missing entry counting as 0
@@ -92,18 +113,27 @@ function EXPLORING-AGENT(env, episodes, gamma, r+, N_e) returns a table Q and co
     repeat episodes times
         s <- env.RESET()
         repeat
-            a <- the action maximising f(Q[s, a], N[s, a])
+            a <- OPTIMISTIC-ACTION(Q, N, s, env.ACTIONS, r+, N_e)
             s', r, done <- env.STEP(a)
             N[s, a] <- N[s, a] + 1
-            if done then
-                Q[s, a] <- Q[s, a] + alpha(N[s, a]) (r - Q[s, a])
-            else
-                Q[s, a] <- Q[s, a] + alpha(N[s, a]) (r + gamma max_a' Q[s', a'] - Q[s, a])
+            Q-LEARNING-UPDATE(Q, s, a, r, s', env.ACTIONS,
+                              LEARNING-RATE(N[s, a]), gamma, done)
             s <- s'
         until done
     return Q, N
 
-where alpha(n) = 1 / n and f(u, n) = r+ if n < N_e, and u otherwise
+function TO-ARRAY(Q, env) returns an array of env.N-STATES rows by |env.ACTIONS| columns
+    table <- an array of zeros of that shape
+    for each pair (s, a) in Q do
+        table[env.STATE-INDEX(s), the position of a in env.ACTIONS] <- Q[s, a]
+    return table
+
+function STATE-VALUES(table) returns an array of one value per state
+    return the largest value in each row
+
+function GREEDY-POLICY(table) returns an array of one column per state
+    return the column holding the largest value in each row,
+        ties going to the lowest column
 ```
 
 The exploring agent is from AIMA Figure 22.8. Instead of exploring at random, `f` reports any pair tried fewer than `N_e`
